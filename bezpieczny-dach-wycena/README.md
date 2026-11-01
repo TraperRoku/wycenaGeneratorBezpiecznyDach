@@ -65,5 +65,6 @@ Aby wyczyścić wycenę kliknij przycisk "Wyczyść" w kreatorze.
 - ✅ Uwagi / warunki płatności
 - ✅ Podgląd PDF w przeglądarce
 - ✅ Pobieranie wyceny jako PDF
+- ✅ Eksport CSV z robocizną i materiałem w osobnych wierszach oraz ponowny import tych pozycji
 - ✅ Zapis stanu w localStorage
 - ✅ Motyw pomarańczowo-biały zgodny z marką Bezpieczny Dach

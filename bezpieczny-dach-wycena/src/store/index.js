@@ -46,7 +46,7 @@ export const useStore = create(
           services: s.services.map((sv) => (sv.id === id ? { ...sv, ...data } : sv)),
           quoteItems: s.quoteItems.map((item) =>
             item.type !== 'section' && item.sid === id
-              ? { ...item, name: data.name, price: data.price }
+              ? { ...item, name: data.name, price: data.price, unit: data.unit }
               : item
           ),
         })),

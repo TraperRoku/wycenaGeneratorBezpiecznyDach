@@ -106,6 +106,8 @@ const csvCell = (value) => {
   return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
+const UNIT_OPTIONS = ['m²', 'mb', 'szt.', 'szt', 'kpl.', 'kpl', 'komplet', 'godz.']
+
 export default function Builder({ onGoPreview }) {
 const {
   quoteItems, client, services, activeSectionId, notes, zaliczka, hidePrices, hideTotals, showSectionTotals,
@@ -150,8 +152,8 @@ const {
   const exportCsv = () => {
     const headers = [
       'Rodzaj', 'Klient', 'Adres', 'Telefon', 'E-mail', 'Pow. dachu (m²)', 'Nr wyceny', 'VAT',
-      'Sekcja', 'Nazwa usługi', 'Ilość', 'Jednostka', 'Cena', 'Opcja', 'Wg obmiaru',
-      'Ryczałt', 'Z materiałem', 'Cena materiału', 'Uwagi',
+      'Sekcja', 'Nazwa usługi', 'Ilość', 'Jednostka', 'Cena jednostkowa', 'Opcja',
+      'Wg obmiaru', 'Ryczałt', 'Uwagi',
     ]
     const formatNumber = (value) => String(value ?? '').replace('.', ',')
     let activeSectionName = ''
@@ -165,28 +167,34 @@ const {
         return []
       }
 
-      return [[
-        'usługa',
+      const commonCells = [
         ...clientCells,
         activeSectionName,
         item.name,
         item.isMeasuredAfterWork === true ? '' : formatNumber(item.qty),
         item.unit,
-        formatNumber(item.price),
+      ]
+      const flags = [
         item.isOptional === true ? 'tak' : 'nie',
         item.isMeasuredAfterWork === true ? 'tak' : 'nie',
         item.isFlat === true ? 'tak' : 'nie',
-        item.hasMaterial === true ? 'tak' : 'nie',
-        item.hasMaterial === true ? formatNumber(item.materialPrice) : '',
-        '',
+      ]
+      const serviceRows = [[
+        'robocizna', ...commonCells, formatNumber(item.price), ...flags, '',
       ]]
+      if (item.hasMaterial === true) {
+        serviceRows.push([
+          'materiał', ...commonCells, formatNumber(item.materialPrice), ...flags, '',
+        ])
+      }
+      return serviceRows
     })
     if (notes.trim()) {
       const clientCells = [
         client.name, client.address, client.phone, client.email, client.area,
         client.quoteNum, client.vatRate,
       ]
-      rows.push(['uwagi', ...clientCells, '', '', '', '', '', '', '', '', '', '', notes])
+      rows.push(['uwagi', ...clientCells, '', '', '', '', '', '', '', '', notes])
     }
     const csv = `\uFEFF${[headers, ...rows].map((row) => row.map(csvCell).join(';')).join('\r\n')}`
     const blobUrl = URL.createObjectURL(new Blob([csv], { type: 'text/csv;charset=utf-8' }))
@@ -210,6 +218,7 @@ const {
         : await readXlsxFile(file)
       const normalize = (value) => String(value ?? '')
         .toLocaleLowerCase('pl-PL')
+        .replace(/ł/g, 'l')
         .normalize('NFD')
         .replace(/[\u0300-\u036f]/g, '')
         .replace(/[^a-z0-9]/g, '')
@@ -389,12 +398,29 @@ const {
           const unit = normalize(rawUnit) === 'm2' ? 'm²' : rawUnit
           const priceText = priceColumn === -1 ? '' : String(row[priceColumn] ?? '').replace(/\s/g, '')
           const parsedPrice = parseNumber(priceText)
+          if (rowType === 'material') {
+            const previousItem = imported[imported.length - 1]
+            const hasMatchingLaborRow = previousItem
+              && previousItem.type !== 'section'
+              && normalize(previousItem.name) === normalize(name)
+              && Number(previousItem.qty) === quantity
+              && normalize(previousItem.unit) === normalize(unit || match?.unit || 'm²')
+            if (!hasMatchingLaborRow || !priceText || !Number.isFinite(parsedPrice) || parsedPrice < 0) {
+              skippedRows += 1
+              continue
+            }
+            previousItem.hasMaterial = true
+            previousItem.materialPrice = parsedPrice
+            continue
+          }
           const materialPriceText = materialPriceColumn === -1
             ? ''
             : String(row[materialPriceColumn] ?? '').replace(/\s/g, '')
           const parsedMaterialPrice = parseNumber(materialPriceText)
           const isFlat = flatColumn !== -1 && parseFlag(row[flatColumn]) === true
-          const hasMaterial = materialColumn !== -1 && parseFlag(row[materialColumn]) === true
+          const materialFlag = materialColumn === -1 ? null : parseFlag(row[materialColumn])
+          const hasMaterial = materialFlag === true
+            || (materialFlag === null && Number.isFinite(parsedMaterialPrice) && parsedMaterialPrice > 0)
           imported.push({
             sid: match?.id ?? null,
             name: match?.name || name,
@@ -417,6 +443,7 @@ const {
       Object.entries(importedClient).forEach(([field, value]) => setClient(field, value))
       if (importedNotes) setNotes(importedNotes)
       const importedItemCount = imported.filter((item) => item.type !== 'section').length
+      const importedMaterialCount = imported.filter((item) => item.type !== 'section' && item.hasMaterial).length
       if (!importedItemCount && !Object.keys(importedClient).length && !importedNotes) {
         alert('Nie znaleziono w pliku poprawnych wierszy z nazwą usługi i ilością. Użyj kolumn „Nazwa usługi” i „Ilość” (lub kolumn A i B).')
         return false
@@ -424,7 +451,9 @@ const {
 
       if (importedItemCount) addQuoteItems(imported)
       const result = [
-        importedItemCount ? `Zaimportowano ${importedItemCount} pozycji` : '',
+        importedItemCount
+          ? `Zaimportowano ${importedItemCount} pozycji, w tym ${importedMaterialCount} z materiałem`
+          : '',
         Object.keys(importedClient).length ? `uzupełniono ${Object.keys(importedClient).length} pól klienta` : '',
         importedNotes ? 'zaimportowano uwagi' : '',
         skippedRows ? `pominięto ${skippedRows} niepoprawnych wierszy` : '',
@@ -473,8 +502,12 @@ const {
   }
 
   return (
-    <div className="main-panel">
-      <div className="panel-header">
+    <>
+      <datalist id="quote-unit-options">
+        {UNIT_OPTIONS.map((option) => <option key={option} value={option} />)}
+      </datalist>
+      <div className="main-panel">
+        <div className="panel-header">
         <div>
           <div className="panel-title">Kreator wyceny</div>
           <div className="panel-subtitle">
@@ -500,7 +533,12 @@ const {
           <button className="btn btn-secondary" onClick={() => importInput.current?.click()}>
             📥 Import Excel/CSV
           </button>
-          <button className="btn btn-secondary" onClick={exportCsv} disabled={quoteItems.length === 0 && !notes.trim()}>
+          <button
+            className="btn btn-secondary"
+            onClick={exportCsv}
+            disabled={quoteItems.length === 0 && !notes.trim()}
+            title="Eksportuj robociznę i materiał w osobnych wierszach CSV"
+          >
             📤 Eksport CSV
           </button>
           <button className="btn btn-secondary" onClick={() => setCsvModalOpen(true)}>
@@ -870,9 +908,26 @@ const {
                       )}
                     </div>
                     <div className="item-unit">
-                      {item.isFlat
-                        ? <span style={{ color: BLUE, fontWeight: 700, fontSize: 10 }}>RYCZAŁT</span>
-                        : item.unit}
+                      {item.isFlat ? (
+                        <span style={{ color: BLUE, fontWeight: 700, fontSize: 10 }}>RYCZAŁT</span>
+                      ) : (
+                        <input
+                          type="text"
+                          value={item.unit || ''}
+                          onChange={(e) => updateQuoteItem(idx, 'unit', e.target.value)}
+                          onClick={(e) => e.stopPropagation()}
+                          placeholder="szt., m², mb..."
+                          style={{
+                            width: 110,
+                            padding: '4px 6px',
+                            fontSize: 11,
+                            border: '1px solid #E0DFDB',
+                            borderRadius: 6,
+                            fontFamily: 'inherit',
+                          }}
+                          list="quote-unit-options"
+                        />
+                      )}
                     </div>
                   </div>
 
@@ -1098,5 +1153,6 @@ const {
         </div>
       )}
     </div>
+    </>
   )
 }

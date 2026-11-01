@@ -1,7 +1,7 @@
 import { useState, useEffect } from 'react'
 import { useStore } from '../store'
 
-const UNITS = ['m²', 'mb', 'szt.', 'komplet', 'godz.', 'kpl.']
+const UNITS = ['m²', 'mb', 'szt.', 'szt', 'kpl.', 'kpl', 'komplet', 'godz.']
 
 export default function AddModal({ service, onClose }) {
   const { addService, updateService, addToQuote } = useStore()
@@ -77,9 +77,15 @@ export default function AddModal({ service, onClose }) {
 
             <div className="input-wrap">
               <label className="input-label">Jednostka</label>
-              <select value={form.unit} onChange={(e) => set('unit', e.target.value)}>
-                {UNITS.map((u) => <option key={u} value={u}>{u}</option>)}
-              </select>
+              <input
+                list="unit-options"
+                value={form.unit}
+                onChange={(e) => set('unit', e.target.value)}
+                placeholder="np. szt., m², mb"
+              />
+              <datalist id="unit-options">
+                {UNITS.map((u) => <option key={u} value={u} />)}
+              </datalist>
             </div>
           </div>
 
