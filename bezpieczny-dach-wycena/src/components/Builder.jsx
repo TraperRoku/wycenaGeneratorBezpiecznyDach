@@ -2,7 +2,7 @@ import { useRef, useState } from 'react'
 import { useStore } from '../store'
 import readXlsxFile from 'read-excel-file/browser'
 
-const fmt = (n) => Number(n).toFixed(2)
+const fmt = (n) => (Number.isFinite(Number(n)) ? Number(n).toFixed(2) : '0.00')
 const ORANGE       = '#E85D04'
 const ORANGE_LIGHT = '#FFF3EB'
 const GRAY_300     = '#C9C8C3'
@@ -108,6 +108,29 @@ const csvCell = (value) => {
 
 const UNIT_OPTIONS = ['m²', 'mb', 'szt.', 'szt', 'kpl.', 'kpl', 'komplet', 'godz.']
 
+const AI_CSV_PROMPT = `Przygotuj kosztorys w formacie CSV do importu w aplikacji Bezpieczny Dach.
+
+Zasady:
+- Zwróć tylko czysty CSV z separatorem średnikami, bez Markdown i bez dodatkowego tekstu.
+- Pierwszy wiersz musi zawierać nagłówki: Rodzaj;Klient;Adres;Telefon;E-mail;Pow. dachu (m²);Nr wyceny;VAT;Sekcja;Nazwa usługi;Ilość;Jednostka;Cena jednostkowa;Opcja;Wg obmiaru;Ryczałt;Uwagi
+- Do danych usługi użyj Rodzaj=robocizna.
+- Robociznę i materiał dla tej samej usługi umieść w osobnych wierszach Rodzaj=robocizna i Rodzaj=materiał.
+- Materiał dodaj tylko do usługi, która faktycznie wymaga materiału. W razie braku danych nie wymyślaj cen ani ilości.
+- Sekcje dodawaj w osobnym wierszu: Rodzaj=dział oraz Nazwa sekcji w kolumnie Sekcja.
+- Opcję oznacz jako tak w kolumnie Opcja. Pozycję rozliczaną po wykonaniu oznacz tak w Wg obmiaru i zostaw pustą Ilość.
+- Ryczałt oznacz tak w kolumnie Ryczałt.
+- Liczby zapisuj z przecinkiem jako separatorem dziesiętnym, np. 120,5.
+- Wartość VAT wpisz jako 23, 8 lub 0.
+- Wielowierszowe teksty lub teksty zawierające średnik ujmij w podwójne cudzysłowy.
+- Jednostki: m², mb, szt., kpl., godz.
+- Uwagi PDF dodaj w osobnym wierszu z Rodzaj=uwagi i treścią w kolumnie Uwagi.
+
+Przykładowa pozycja:
+robocizna;;;...;Dach;Czyszczenie dachu;120;m²;12,50;nie;nie;nie;
+materiał;;;...;Dach;Czyszczenie dachu;120;m²;3,20;nie;nie;nie;
+
+Poniżej podaj dane inwestycji i zakres prac:`
+
 export default function Builder({ onGoPreview }) {
 const {
   quoteItems, client, services, activeSectionId, notes, zaliczka, hidePrices, hideTotals, showSectionTotals,
@@ -126,6 +149,7 @@ const {
   const [editingNameIdx, setEditingNameIdx] = useState(null)
   const [csvModalOpen, setCsvModalOpen] = useState(false)
   const [csvText, setCsvText] = useState('')
+  const [aiPromptCopied, setAiPromptCopied] = useState(false)
 
   const {
     net, vat, vatRate, gross, laborNet, matNet, zaliczka: zaliczkaCalc, doZaplaty,
@@ -479,6 +503,25 @@ const {
     }
   }
 
+  const copyAiPrompt = async () => {
+    try {
+      await navigator.clipboard.writeText(AI_CSV_PROMPT)
+      setAiPromptCopied(true)
+      setTimeout(() => setAiPromptCopied(false), 2000)
+    } catch {
+      const textarea = document.createElement('textarea')
+      textarea.value = AI_CSV_PROMPT
+      textarea.style.position = 'fixed'
+      textarea.style.opacity = '0'
+      document.body.appendChild(textarea)
+      textarea.select()
+      document.execCommand('copy')
+      textarea.remove()
+      setAiPromptCopied(true)
+      setTimeout(() => setAiPromptCopied(false), 2000)
+    }
+  }
+
   const getRowTotal = (item) => {
     if (item.isMeasuredAfterWork === true) return 0
     const labor = parseFloat(item.price) || 0
@@ -578,6 +621,21 @@ const {
                 Dla rozliczenia po wykonaniu wpisz „tak” w kolumnie „Wg obmiaru”; ilość może pozostać pusta. „Opcja” jest niezależnym ustawieniem.
                 Aby dodać tekst do uwag PDF, dodaj kolumnę „Rodzaj” i w osobnym wierszu wpisz „uwagi” oraz treść w kolumnie „Uwagi”.
                 Wielowierszową treść CSV ujmij w podwójne cudzysłowy.
+              </div>
+              <div style={{ marginTop: 12, padding: 12, borderRadius: 6, background: BLUE_LIGHT, border: `1px solid ${GRAY_300}` }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 8 }}>
+                  <strong style={{ fontSize: 13 }}>Polecenie dla sztucznej inteligencji</strong>
+                  <button type="button" className="btn btn-secondary" onClick={copyAiPrompt}>
+                    {aiPromptCopied ? '✓ Skopiowano' : '📋 Skopiuj polecenie'}
+                  </button>
+                </div>
+                <textarea
+                  readOnly
+                  value={AI_CSV_PROMPT}
+                  aria-label="Gotowe polecenie dla sztucznej inteligencji"
+                  style={{ width: '100%', minHeight: 150, fontFamily: 'monospace', fontSize: 11 }}
+                  onFocus={(event) => event.target.select()}
+                />
               </div>
             </div>
             <div className="modal-actions">
@@ -1142,7 +1200,7 @@ const {
               )}
               {hasMeasuredItems && (
                 <div style={{ marginTop: 4, fontSize: 11, color: '#78350f' }}>
-                  Pozycje oznaczone „wg obmiaru” zostaną rozliczone po wykonaniu i nie są wliczone do sumy wyceny.
+                  Pozycje oznaczone „wg obmiaru” zostaną rozliczone po wykonaniu według rzeczywistego obmiaru i nie są wliczone do sumy wyceny.
                 </div>
               )}
               {hasPricedOptions && <div style={{ marginTop: 4, fontSize: 11, color: '#78350f' }}>

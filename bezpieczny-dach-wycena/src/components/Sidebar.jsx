@@ -40,7 +40,7 @@ export default function Sidebar({ onAddService }) {
           <div className="input-wrap">
             <label className="input-label">Stawka VAT (%)</label>
             <select
-              value={client.vatRate || 23}
+              value={client.vatRate != null && client.vatRate !== '' ? String(client.vatRate) : '23'}
               onChange={(e) => setClient('vatRate', e.target.value)}
             >
               <option value={23}>23%</option>

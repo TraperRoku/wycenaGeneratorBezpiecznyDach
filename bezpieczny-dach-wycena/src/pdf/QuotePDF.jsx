@@ -105,7 +105,9 @@ const S = StyleSheet.create({
   footerDetail: { fontSize: 9, color: C.gray500, lineHeight: 1.6 },
 })
 
-const fmtN = (n) => Number(n).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+const fmtN = (n) => (Number.isFinite(Number(n))
+  ? Number(n).toLocaleString('pl-PL', { minimumFractionDigits: 2, maximumFractionDigits: 2 })
+  : '0,00')
 const fmt  = (n) => fmtN(n) + ' zł'
 
 const NotesContent = ({ notes, sc }) => notes.split(/\r?\n/).map((line, index) => {
@@ -308,7 +310,7 @@ export default function QuotePDF({
   const zaliczkaAmt = parseFloat(zaliczka) || 0
   const sc = SCALES[pdfFontSize] || SCALES.normal
   const isNetto = summaryMode === 'netto'
-  // W trybie netto "do zapłaty" liczymy od wartości netto (bez VAT), a nie brutto
+  // W trybie netto "do zapłaty" liczymy od wartości netto (bez VAT)
   const doZaplatyDisplay = isNetto
     ? Math.max(0, net - zaliczkaAmt)
     : doZaplaty
@@ -475,7 +477,7 @@ export default function QuotePDF({
                   )}
                   {hasMeasuredItems && (
                     <Text style={[S.optionalSummaryText, { fontSize: sc.sub }]}>
-                      Pozycje oznaczone „wg obmiaru” rozliczane są po wykonaniu według faktycznie oczyszczonej powierzchni i nie są wliczone do sumy wyceny.
+                      Pozycje oznaczone „wg obmiaru” rozliczane są po wykonaniu według rzeczywistego obmiaru i nie są wliczone do sumy wyceny.
                     </Text>
                   )}
                 </View>

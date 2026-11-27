@@ -23,6 +23,14 @@ const insertIntoActiveSection = (quoteItems, activeSectionId, items) => {
 
 const newQuoteItemId = () => `item-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
 
+const toFiniteNumber = (value, fallback = 0) => {
+  if (typeof value === 'string') {
+    value = value.trim().replace(/\s/g, '').replace(',', '.')
+  }
+  const number = Number(value)
+  return Number.isFinite(number) ? number : fallback
+}
+
 export const useStore = create(
   persist(
     (set, get) => ({
@@ -74,9 +82,16 @@ export const useStore = create(
       documentType: 'Wycena', // 'Wycena' | 'Kosztorys'
 
       setClient: (field, val) =>
-        set((s) => ({ client: { ...s.client, [field]: val } })),
+        set((s) => ({
+          client: {
+            ...s.client,
+            [field]: field === 'vatRate'
+              ? [23, 8, 0].includes(toFiniteNumber(val, 23) ) ? toFiniteNumber(val, 23) : 23
+              : val,
+          },
+        })),
       setNotes: (val) => set({ notes: val }),
-      setZaliczka: (val) => set({ zaliczka: parseFloat(val) || 0 }),
+      setZaliczka: (val) => set({ zaliczka: val }),
       setHidePrices: (val) => set({ hidePrices: val }),
       setHideTotals: (val) => set({ hideTotals: val }),
       setShowSectionTotals: (val) => set({ showSectionTotals: val }),
@@ -156,7 +171,10 @@ export const useStore = create(
         set((s) => ({
           quoteItems: s.quoteItems.map((it, i) => {
             if (i !== idx) return it
-            return { ...it, [field]: val }
+            return {
+              ...it,
+              [field]: val,
+            }
           }),
         })),
 
@@ -180,15 +198,15 @@ export const useStore = create(
 
         const sumLabor = (selectedItems) => selectedItems.reduce((acc, it) => {
           if (it.isMeasuredAfterWork === true) return acc
-          const labor = parseFloat(it.price) || 0
-          return acc + (it.isFlat ? labor : labor * (parseFloat(it.qty) || 0))
+          const labor = toFiniteNumber(it.price, 0)
+          return acc + (it.isFlat ? labor : labor * toFiniteNumber(it.qty, 0))
         }, 0)
 
         const sumMaterial = (selectedItems) => selectedItems.reduce((acc, it) => {
           if (it.isMeasuredAfterWork === true) return acc
           if (!it.hasMaterial) return acc
-          const mat = parseFloat(it.materialPrice) || 0
-          return acc + (it.isFlat ? mat : mat * (parseFloat(it.qty) || 0))
+          const mat = toFiniteNumber(it.materialPrice, 0)
+          return acc + (it.isFlat ? mat : mat * toFiniteNumber(it.qty, 0))
         }, 0)
 
         const baseItems = items.filter((it) => it.isOptional !== true && it.isMeasuredAfterWork !== true)
@@ -199,7 +217,8 @@ export const useStore = create(
         const optionsLaborNet = sumLabor(optionItems)
         const optionsMatNet = sumMaterial(optionItems)
         const optionsNet = optionsLaborNet + optionsMatNet
-        const vatRate  = client.vatRate != null && client.vatRate !== '' ? parseFloat(client.vatRate) : 23
+        const parsedVatRate = toFiniteNumber(client.vatRate, 23)
+        const vatRate = [23, 8, 0].includes(parsedVatRate) ? parsedVatRate : 23
         const baseVat = (baseNet * vatRate) / 100
         const baseGross = baseNet + baseVat
         const optionsVat = (optionsNet * vatRate) / 100
@@ -209,13 +228,14 @@ export const useStore = create(
         const matNet = baseMatNet + (includeOptionsInTotal ? optionsMatNet : 0)
         const vat = (net * vatRate) / 100
         const gross = net + vat
-        const doZaplaty = Math.max(0, gross - (parseFloat(zaliczka) || 0))
+        const zaliczkaAmount = toFiniteNumber(zaliczka, 0)
+        const doZaplaty = Math.max(0, gross - zaliczkaAmount)
         return {
           net, laborNet, matNet, vat, vatRate, gross,
           baseNet, baseLaborNet, baseMatNet, baseVat, baseGross,
           optionsNet, optionsLaborNet, optionsMatNet, optionsVat, optionsGross,
           combinedGross: baseGross + optionsGross,
-          zaliczka: parseFloat(zaliczka) || 0, doZaplaty,
+          zaliczka: zaliczkaAmount, doZaplaty,
         }
       },
 
