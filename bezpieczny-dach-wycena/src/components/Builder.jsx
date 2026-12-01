@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { useStore } from '../store'
 import readXlsxFile from 'read-excel-file/browser'
+import { parseLaborMaterialBreakdown } from '../utils/csvImport'
 
 const fmt = (n) => (Number.isFinite(Number(n)) ? Number(n).toFixed(2) : '0.00')
 const ORANGE       = '#E85D04'
@@ -115,6 +116,8 @@ Zasady:
 - Pierwszy wiersz musi zawierać nagłówki: Rodzaj;Klient;Adres;Telefon;E-mail;Pow. dachu (m²);Nr wyceny;VAT;Sekcja;Nazwa usługi;Ilość;Jednostka;Cena jednostkowa;Opcja;Wg obmiaru;Ryczałt;Uwagi
 - Do danych usługi użyj Rodzaj=robocizna.
 - Robociznę i materiał dla tej samej usługi umieść w osobnych wierszach Rodzaj=robocizna i Rodzaj=materiał.
+- Nie wpisuj ceny łącznej robocizny i materiału jako ceny robocizny. Jeśli dane źródłowe mają kolumny „LP; OPIS; JEDNOSTKA; ILOŚĆ; CENA / JEDN.; WARTOŚĆ; UWAGI”, odczytaj osobne ceny R i M z kolumny Uwagi i wpisz je w osobnych wierszach.
+- Jeśli źródło podaje tylko cenę łączną bez rozbicia R/M, zachowaj ją jako cenę robocizny i nie wymyślaj składowych ani dodatkowego materiału.
 - Materiał dodaj tylko do usługi, która faktycznie wymaga materiału. W razie braku danych nie wymyślaj cen ani ilości.
 - Sekcje dodawaj w osobnym wierszu: Rodzaj=dział oraz Nazwa sekcji w kolumnie Sekcja.
 - Opcję oznacz jako tak w kolumnie Opcja. Pozycję rozliczaną po wykonaniu oznacz tak w Wg obmiaru i zostaw pustą Ilość.
@@ -124,6 +127,7 @@ Zasady:
 - Wielowierszowe teksty lub teksty zawierające średnik ujmij w podwójne cudzysłowy.
 - Jednostki: m², mb, szt., kpl., godz.
 - Uwagi PDF dodaj w osobnym wierszu z Rodzaj=uwagi i treścią w kolumnie Uwagi.
+- Zachowaj pozostałe istotne zastrzeżenia z uwag źródłowych w osobnym wierszu Rodzaj=uwagi; nie wpisuj uwag pozycji do kolumny klienta.
 
 Przykładowa pozycja:
 robocizna;;;...;Dach;Czyszczenie dachu;120;m²;12,50;nie;nie;nie;
@@ -281,8 +285,10 @@ const {
       }))
       const imported = []
       const importedClient = {}
-      let importedNotes = ''
+      const importedNoteEntries = []
+      const importedLineNotes = []
       let skippedRows = 0
+      let priceBreakdownMismatches = 0
       const sheetConfigs = sheets.map((sheet) => {
         const rows = sheet.data || []
         for (let rowIndex = 0; rowIndex < Math.min(rows.length, 10); rowIndex += 1) {
@@ -300,6 +306,8 @@ const {
           )
           const hasClientColumns = Object.values(clientColumns).some((column) => column !== -1)
           const notesColumn = cells.findIndex((cell) => ['uwagi', 'notes', 'notatki'].includes(cell))
+          const isLegacyEstimate = cells.includes('lp')
+            && cells.some((cell) => cell === 'wartosc' || cell === 'wartoscnetto')
           if ((nameIndex !== -1 && fallbackQtyIndex !== -1) || hasClientColumns || notesColumn !== -1) {
             return {
               sheet,
@@ -318,6 +326,7 @@ const {
               sectionColumn: cells.findIndex((cell) => ['sekcja', 'dzial', 'kategoria'].includes(cell)),
               notesColumn,
               clientColumns,
+              isLegacyEstimate,
             }
           }
         }
@@ -342,6 +351,7 @@ const {
             sectionColumn: -1,
             notesColumn: -1,
             clientColumns: {},
+            isLegacyEstimate: false,
           }))
 
       for (const config of importConfigs) {
@@ -349,7 +359,7 @@ const {
           rows, headerRow, nameColumn, qtyColumn, unitColumn, priceColumn = -1,
           materialPriceColumn = -1, optionalColumn = -1, measuredColumn = -1,
           flatColumn = -1, materialColumn = -1, typeColumn = -1, sectionColumn = -1,
-          notesColumn = -1, clientColumns = {},
+          notesColumn = -1, clientColumns = {}, isLegacyEstimate = false,
         } = config
         let pendingSectionNames = []
         let activeImportedSection = ''
@@ -361,8 +371,8 @@ const {
 
           const rowType = typeColumn === -1 ? '' : normalize(row[typeColumn])
           const rowNotes = notesColumn === -1 ? '' : String(row[notesColumn] ?? '')
-          if (rowNotes) importedNotes = rowNotes
           if (rowType === 'uwagi' || rowType === 'notes' || rowType === 'notatki') {
+            if (rowNotes.trim()) importedNoteEntries.push(rowNotes.trim())
             continue
           }
           if (rowType === 'dzial' || rowType === 'section') {
@@ -383,7 +393,13 @@ const {
           if ((quantityCell == null || quantityText === '') && !isMeasuredAfterWork) {
             const heading = name || String(row[0] ?? '').trim()
             const hasClientData = Object.values(clientColumns).some((column) => column !== -1 && String(row[column] ?? '').trim())
-            if (heading && !hasClientData && !/^\d+(?:[.,]\d+)?$/.test(heading)) {
+            if (isLegacyEstimate && heading && !hasClientData) {
+              if (/^\d+\.\s+\S/.test(heading)) {
+                pendingSectionNames.push(heading)
+              } else if (!/^(wartość netto|wartosc netto|uwagi do oferty)\s*:?$/i.test(heading)) {
+                importedNoteEntries.push(heading)
+              }
+            } else if (heading && !hasClientData && !/^\d+(?:[.,]\d+)?$/.test(heading)) {
               pendingSectionNames.push(heading)
             }
             continue
@@ -443,27 +459,51 @@ const {
           const parsedMaterialPrice = parseNumber(materialPriceText)
           const isFlat = flatColumn !== -1 && parseFlag(row[flatColumn]) === true
           const materialFlag = materialColumn === -1 ? null : parseFlag(row[materialColumn])
+          const annotatedBreakdown = materialFlag === null && materialPriceColumn === -1
+            ? parseLaborMaterialBreakdown(rowNotes)
+            : null
+          if (annotatedBreakdown && Number.isFinite(parsedPrice)
+            && Math.abs(annotatedBreakdown.laborPrice + annotatedBreakdown.materialPrice - parsedPrice) > 0.01) {
+            priceBreakdownMismatches += 1
+          }
           const hasMaterial = materialFlag === true
-            || (materialFlag === null && Number.isFinite(parsedMaterialPrice) && parsedMaterialPrice > 0)
+            || (materialFlag === null && (
+              (Number.isFinite(parsedMaterialPrice) && parsedMaterialPrice > 0)
+              || (annotatedBreakdown && annotatedBreakdown.materialPrice > 0)
+            ))
           imported.push({
             sid: match?.id ?? null,
             name: match?.name || name,
             unit: unit || match?.unit || 'm²',
             qty: quantity,
-            price: priceText && Number.isFinite(parsedPrice) && parsedPrice >= 0
-              ? parsedPrice
-              : match?.price ?? 0,
+            price: annotatedBreakdown
+              ? annotatedBreakdown.laborPrice
+              : priceText && Number.isFinite(parsedPrice) && parsedPrice >= 0
+                ? parsedPrice
+                : match?.price ?? 0,
             isFlat,
             hasMaterial,
-            materialPrice: hasMaterial && Number.isFinite(parsedMaterialPrice) && parsedMaterialPrice >= 0
-              ? parsedMaterialPrice
+            materialPrice: hasMaterial
+              ? Number.isFinite(parsedMaterialPrice) && parsedMaterialPrice >= 0
+                ? parsedMaterialPrice
+                : annotatedBreakdown?.materialPrice ?? 0
               : 0,
             isOptional,
             isMeasuredAfterWork,
           })
+          if (rowNotes.trim()) importedLineNotes.push({ name, notes: rowNotes.trim() })
         }
       }
 
+      const importedNotes = [
+        ...importedNoteEntries,
+        ...(importedLineNotes.length
+          ? [
+              'Uwagi do pozycji:',
+              ...importedLineNotes.map(({ name, notes: lineNotes }) => `- ${name}: ${lineNotes}`),
+            ]
+          : []),
+      ].join('\n\n')
       Object.entries(importedClient).forEach(([field, value]) => setClient(field, value))
       if (importedNotes) setNotes(importedNotes)
       const importedItemCount = imported.filter((item) => item.type !== 'section').length
@@ -481,6 +521,9 @@ const {
         Object.keys(importedClient).length ? `uzupełniono ${Object.keys(importedClient).length} pól klienta` : '',
         importedNotes ? 'zaimportowano uwagi' : '',
         skippedRows ? `pominięto ${skippedRows} niepoprawnych wierszy` : '',
+        priceBreakdownMismatches
+          ? `sprawdź ${priceBreakdownMismatches} pozycji: suma R+M różni się od ceny jednostkowej`
+          : '',
       ].filter(Boolean).join('; ')
       alert(`${result}.`)
       return true
