@@ -139,6 +139,7 @@ export default function Builder({ onGoPreview }) {
 const {
   quoteItems, client, services, activeSectionId, notes, zaliczka, hidePrices, hideTotals, showSectionTotals,
   includeOptionsInTotal, setIncludeOptionsInTotal,
+  showScopeBanner, setShowScopeBanner,
   updateQuoteItem, removeFromQuote, reorderQuoteItems, addQuoteItems,
   addSection, updateSection, removeSection, setActiveSection, setShowSectionTotals,
   setNotes, setClient, setZaliczka, setHidePrices, setHideTotals, clearQuote, getCalc, saveQuote,
@@ -783,6 +784,27 @@ const {
                       border: `1.5px solid ${showSectionTotals === o.val ? ORANGE : GRAY_300}`,
                       background: showSectionTotals === o.val ? ORANGE : 'white',
                       color: showSectionTotals === o.val ? 'white' : GRAY_500,
+                    }}
+                  >{o.label}</button>
+                ))}
+              </div>
+            </div>
+
+            {/* Baner zakresu */}
+            <div style={{ flex: 1, minWidth: 180 }}>
+              <div style={{ fontSize: 11, fontWeight: 600, color: GRAY_500, marginBottom: 5 }}>Baner zakresu PDF</div>
+              <div style={{ display: 'flex', gap: 4 }}>
+                {[
+                  { val: true, label: '✅ Pokaż' },
+                  { val: false, label: '🚫 Ukryj' },
+                ].map(o => (
+                  <button key={String(o.val)} onClick={() => setShowScopeBanner(o.val)}
+                    style={{
+                      padding: '5px 10px', borderRadius: 6, fontSize: 11, fontWeight: 600,
+                      cursor: 'pointer', fontFamily: 'inherit',
+                      border: `1.5px solid ${showScopeBanner === o.val ? '#16a34a' : GRAY_300}`,
+                      background: showScopeBanner === o.val ? '#16a34a' : 'white',
+                      color: showScopeBanner === o.val ? 'white' : GRAY_500,
                     }}
                   >{o.label}</button>
                 ))}

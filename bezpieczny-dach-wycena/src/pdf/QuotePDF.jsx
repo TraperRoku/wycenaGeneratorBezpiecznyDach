@@ -302,6 +302,7 @@ export default function QuotePDF({
   hidePrices, hideTotals, hideFooter,
   summaryMode = 'brutto',
   showSectionTotals = true,
+  showScopeBanner = true,
   pdfFontSize = 'normal',
   documentType = 'Wycena',
   includeOptionsInTotal = false,
@@ -380,9 +381,11 @@ export default function QuotePDF({
           <View style={S.divider} />
 
           {/* ── BANER ZAKRESU ── */}
-          <View style={[S.scopeBanner, { backgroundColor: scopeBg, borderLeftColor: scopeClr }]}>
-            <Text style={[S.scopeText, { color: scopeClr }]}>{scopeText}</Text>
-          </View>
+          {showScopeBanner && (
+            <View style={[S.scopeBanner, { backgroundColor: scopeBg, borderLeftColor: scopeClr }]}>
+              <Text style={[S.scopeText, { color: scopeClr }]}>{scopeText}</Text>
+            </View>
+          )}
 
           <Text style={S.sectionTitle}>Zakres prac i kosztorys</Text>
 

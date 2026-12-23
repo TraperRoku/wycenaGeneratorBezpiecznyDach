@@ -76,6 +76,7 @@ export const useStore = create(
       hidePrices: false,
       hideTotals: false,
       showSectionTotals: true,
+      showScopeBanner: true,
       includeOptionsInTotal: false,
       summaryMode: 'netto', // 'brutto' | 'netto' — który wariant kwoty pokazujemy w podsumowaniu
       pdfFontSize: 'normal', // 'small' | 'normal' | 'large'
@@ -95,6 +96,7 @@ export const useStore = create(
       setHidePrices: (val) => set({ hidePrices: val }),
       setHideTotals: (val) => set({ hideTotals: val }),
       setShowSectionTotals: (val) => set({ showSectionTotals: val }),
+      setShowScopeBanner: (val) => set({ showScopeBanner: val }),
       setIncludeOptionsInTotal: (val) => set({ includeOptionsInTotal: val }),
       setSummaryMode: (val) => set({ summaryMode: val }),
       setPdfFontSize: (val) => set({ pdfFontSize: val }),
@@ -182,6 +184,7 @@ export const useStore = create(
         set({
           quoteItems: [], activeSectionId: null, notes: '', zaliczka: 0,
           hidePrices: false, hideTotals: false, showSectionTotals: true, hideFooter: true,
+          showScopeBanner: true,
           includeOptionsInTotal: false,
           summaryMode: 'netto',
           pdfFontSize: 'normal',
@@ -243,7 +246,7 @@ export const useStore = create(
       savedQuotes: [],
 
       saveQuote: (folderOverride) => {
-        const { quoteItems, activeSectionId, client, notes, zaliczka, hidePrices, hideTotals, showSectionTotals, hideFooter, includeOptionsInTotal, summaryMode, pdfFontSize, documentType, getCalc } = get()
+        const { quoteItems, activeSectionId, client, notes, zaliczka, hidePrices, hideTotals, showSectionTotals, showScopeBanner, hideFooter, includeOptionsInTotal, summaryMode, pdfFontSize, documentType, getCalc } = get()
         const calc  = getCalc()
         const now   = dayjs()
         const folder = folderOverride || now.format('YYYY/MM')
@@ -257,7 +260,7 @@ export const useStore = create(
               quoteNum:   client.quoteNum || '',
               clientName: client.name     || '(bez nazwy)',
               gross:      calc.gross,
-              snapshot:   { quoteItems, activeSectionId, client, notes, zaliczka, hidePrices, hideTotals, showSectionTotals, hideFooter, includeOptionsInTotal, summaryMode, pdfFontSize, documentType },
+              snapshot:   { quoteItems, activeSectionId, client, notes, zaliczka, hidePrices, hideTotals, showSectionTotals, showScopeBanner, hideFooter, includeOptionsInTotal, summaryMode, pdfFontSize, documentType },
             },
             ...s.savedQuotes,
           ],
@@ -269,7 +272,7 @@ export const useStore = create(
         const { savedQuotes } = get()
         const q = savedQuotes.find((q) => q.id === id)
         if (!q) return
-        const { quoteItems, activeSectionId, client, notes, zaliczka, hidePrices, hideTotals, showSectionTotals, hideFooter, includeOptionsInTotal, summaryMode, pdfFontSize, documentType } = q.snapshot
+        const { quoteItems, activeSectionId, client, notes, zaliczka, hidePrices, hideTotals, showSectionTotals, showScopeBanner, hideFooter, includeOptionsInTotal, summaryMode, pdfFontSize, documentType } = q.snapshot
         set({
           quoteItems: (quoteItems || []).map((item) => item.type === 'section' ? item : { ...item, isOptional: item.isOptional === true }),
           activeSectionId: activeSectionId || null,
@@ -279,6 +282,7 @@ export const useStore = create(
           hidePrices,
           hideTotals: hideTotals || false,
           showSectionTotals: showSectionTotals !== false,
+          showScopeBanner: showScopeBanner !== false,
           hideFooter: hideFooter ?? true,
           includeOptionsInTotal: includeOptionsInTotal === true,
           summaryMode: summaryMode ?? 'netto',
